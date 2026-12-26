@@ -1515,7 +1515,8 @@
             <h3 class="section-heading">تأكيد الحضور ودفتر التهاني</h3>
             <p class="rsvp-sub">يسعدنا تأكيد حضوركم أو ترك كلمة طيبة وتهنئة للعريس عبدالرحمن بن عسيل</p>
 
-            <form id="rsvp-form">
+            <form id="rsvp-form" action="https://formspree.io/f/mqpbwgda" method="POST">
+              <input type="hidden" id="rsvp-attendance" name="attendance" value="سأحضر بإذن الله" />
               <div class="attendance-toggle" role="radiogroup" aria-label="حالة الحضور">
                 <button type="button" class="attend-opt active" data-attend="yes">سأحضر بإذن الله</button>
                 <button type="button" class="attend-opt" data-attend="no">أعتذر مع خالص التهاني</button>
@@ -1523,11 +1524,11 @@
               <div class="form-grid">
                 <div class="field">
                   <label for="rsvp-name">الاسم الكريم</label>
-                  <input id="rsvp-name" type="text" placeholder="مثال: محمد علي" required />
+                  <input id="rsvp-name" name="name" type="text" maxlength="100" placeholder="مثال: محمد علي" required />
                 </div>
                 <div class="field">
                   <label for="rsvp-count">عدد الحاضرين</label>
-                  <select id="rsvp-count">
+                  <select id="rsvp-count" name="guests">
                     <option value="1">شخص واحد</option>
                     <option value="2">شخصان</option>
                     <option value="3">3 أشخاص</option>
@@ -1538,13 +1539,13 @@
               </div>
               <div class="field">
                 <label for="rsvp-msg">رسالة تهنئة ودعوة طيبة</label>
-                <textarea id="rsvp-msg" placeholder="بارك الله لكما وبارك عليكما وجمع بينكما في خير..."></textarea>
+                <textarea id="rsvp-msg" name="message" maxlength="1000" placeholder="بارك الله لكما وبارك عليكما وجمع بينكما في خير..."></textarea>
               </div>
               <div class="rsvp-submit-row">
-                <button type="submit" class="btn-primary">حفظ التأكيد والتهنئة</button>
+                <button id="rsvp-submit-btn" type="submit" class="btn-primary">حفظ التأكيد والتهنئة</button>
                 <button id="whatsapp-wish-btn" type="button" class="btn-gold">إرسال عبر واتساب</button>
               </div>
-              <p id="rsvp-feedback" class="rsvp-feedback" role="status"></p>
+              <p id="rsvp-feedback" class="rsvp-feedback" role="status" aria-live="polite"></p>
             </form>
           </div>
 
@@ -2209,38 +2210,89 @@
         }
       });
 
+      const attendanceInput = document.getElementById('rsvp-attendance');
       document.querySelectorAll('.attend-opt').forEach((btn) => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('.attend-opt').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
           attendanceChoice = btn.dataset.attend;
+          if (attendanceInput) {
+            attendanceInput.value = attendanceChoice === 'yes'
+              ? 'سأحضر بإذن الله'
+              : 'أعتذر مع خالص التهاني';
+          }
         });
       });
 
-      document.getElementById('rsvp-form').addEventListener('submit', (e) => {
+      document.getElementById('rsvp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const form = e.currentTarget;
+        const submitBtn = document.getElementById('rsvp-submit-btn');
+        const fb = document.getElementById('rsvp-feedback');
         const name = document.getElementById('rsvp-name').value.trim();
         const count = document.getElementById('rsvp-count').value;
         const msg = document.getElementById('rsvp-msg').value.trim();
         if (!name) return;
 
-        const list = loadWishes();
-        list.unshift({
-          name,
-          attend: attendanceChoice,
-          count,
-          msg: msg || 'بارك الله لكما وبارك عليكما وجمع بينكما في خير.'
-        });
-        saveWishes(list);
-        renderWishes();
+        if (attendanceInput) {
+          attendanceInput.value = attendanceChoice === 'yes'
+            ? 'سأحضر بإذن الله'
+            : 'أعتذر مع خالص التهاني';
+        }
 
-        const fb = document.getElementById('rsvp-feedback');
-        fb.textContent = attendanceChoice === 'yes'
-          ? `شكراً يا ${name}! تم تسجيل حضورك، وننتظرك بكل سرور في قاعة الأسطورة.`
-          : `شكراً لك يا ${name} على تهنئتك الطيبة، ودعواتك محل تقدير كبير.`;
-        playSuccessChime();
-        burstGoldConfetti();
-        document.getElementById('rsvp-msg').value = '';
+        const originalLabel = submitBtn.textContent;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'جارٍ الإرسال...';
+        fb.style.color = '';
+        fb.textContent = '';
+
+        try {
+          const formData = new FormData(form);
+          const response = await fetch(form.action, {
+            method: 'POST',
+            body: formData,
+            headers: { Accept: 'application/json' }
+          });
+
+          if (!response.ok) {
+            let errMsg = 'تعذّر إرسال التأكيد حالياً، يرجى المحاولة مرة أخرى أو استخدام زر واتساب.';
+            try {
+              const data = await response.json();
+              if (data && Array.isArray(data.errors) && data.errors.length) {
+                errMsg = 'يرجى التحقق من البيانات المُدخلة والمحاولة مرة أخرى.';
+              }
+            } catch (_) {}
+            fb.style.color = '#a8382c';
+            fb.textContent = errMsg;
+            playSoftError();
+            return;
+          }
+
+          const list = loadWishes();
+          list.unshift({
+            name,
+            attend: attendanceChoice,
+            count,
+            msg: msg || 'بارك الله لكما وبارك عليكما وجمع بينكما في خير.'
+          });
+          saveWishes(list);
+          renderWishes();
+
+          fb.style.color = '';
+          fb.textContent = attendanceChoice === 'yes'
+            ? `شكراً يا ${name}! تم تسجيل حضورك وإرساله بنجاح، وننتظرك بكل سرور في قاعة الأسطورة.`
+            : `شكراً لك يا ${name}! تم إرسال تهنئتك الطيبة بنجاح، ودعواتك محل تقدير كبير.`;
+          playSuccessChime();
+          burstGoldConfetti();
+          document.getElementById('rsvp-msg').value = '';
+        } catch (_) {
+          fb.style.color = '#a8382c';
+          fb.textContent = 'تعذّر الاتصال بالخادم، يرجى التأكد من الإنترنت أو الإرسال عبر واتساب.';
+          playSoftError();
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = originalLabel;
+        }
       });
 
       document.getElementById('whatsapp-wish-btn').addEventListener('click', () => {
